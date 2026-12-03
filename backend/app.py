@@ -73,6 +73,18 @@ def initialize_database():
             )"""
         )
 
+        demo_accounts = (
+            ("salman", "Salman", "salman@pathbridge.demo", "salman@123", "student"),
+            ("vamsi", "Vamsi", "vamsi@pathbridge.demo", "vamsi@123", "counselor"),
+        )
+        for login_id, full_name, email, password, role in demo_accounts:
+            connection.execute(
+                """INSERT OR IGNORE INTO users
+                   (login_id, full_name, email, password_hash, role)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (login_id, full_name, email, generate_password_hash(password), role),
+            )
+
 
 def public_user(row):
     return {
