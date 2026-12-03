@@ -31,4 +31,23 @@ Full-stack codebase implementing all 8 modules for school dropout prevention and
 - `/api/profile` and the platform API routes require the bearer token. Registration and login are available at `/api/auth/register` and `/api/auth/login`.
 - Registration roles are student, counselor, trainer, or employer. Administrator access cannot be self-assigned.
 
-The SQL file is a relational deployment reference; the running prototype uses SQLite for accounts and keeps its sample platform data in memory. For a public deployment, use HTTPS, configure a restricted CORS origin, use a managed production database, and add account recovery and abuse protections before launch.
+The SQL file is a relational deployment reference; the running prototype uses SQLite for accounts and keeps its sample platform data in memory.
+
+## Deployment
+
+PathBridge can be deployed as one web service. The backend serves both the API and `frontend/index.html`.
+
+1. Deploy the repository with `render.yaml` or set the Linux start command to:
+   ```bash
+   cd backend && gunicorn app:app --bind 0.0.0.0:$PORT
+   ```
+   Windows-compatible production startup:
+   ```bash
+   cd backend
+   waitress-serve --listen=0.0.0.0:5000 app:app
+   ```
+2. Set `CORS_ORIGINS` to the public HTTPS origin when frontend and API are on separate origins.
+3. Set `PATHBRIDGE_DB_PATH` to persistent storage. For SQLite on Render, use a persistent disk mounted at `/var/data` and set the value to `/var/data/pathbridge.sqlite3`.
+4. Keep `FLASK_DEBUG=0` in production.
+
+Use HTTPS and a managed production database with backups before a public launch. Add rate limiting, account recovery, and abuse protections for production accounts.

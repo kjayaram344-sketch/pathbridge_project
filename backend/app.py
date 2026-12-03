@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, send_from_directory
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -21,7 +21,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "m
 from dropout_and_recommender import train_dropout_model, predict_dropout_risk, recommend_by_skills
 
 app = Flask(__name__)
-CORS(app)
+CORS(app, resources={r"/api/*": {"origins": os.environ.get("CORS_ORIGINS", "*").split(",")}})
 
 DATABASE_PATH = os.environ.get(
     "PATHBRIDGE_DB_PATH",
@@ -337,5 +337,23 @@ def analytics():
     })
 
 
+@app.route("/")
+def frontend():
+    frontend_directory = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend"))
+    return send_from_directory(frontend_directory, "index.html")
+
+
+@app.route("/<path:filename>")
+def frontend_assets(filename):
+    if filename.startswith("api/"):
+        return jsonify({"error": "Not found."}), 404
+    frontend_directory = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend"))
+    return send_from_directory(frontend_directory, filename)
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "5000")),
+        debug=os.environ.get("FLASK_DEBUG", "0") == "1",
+    )
