@@ -3,6 +3,7 @@
 
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    login_id VARCHAR(32) UNIQUE NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     email VARCHAR(160) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
@@ -13,6 +14,13 @@ CREATE TABLE users (
     career_goal VARCHAR(160),
     location VARCHAR(120),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE sessions (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id INT NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE student_risk_indicators (

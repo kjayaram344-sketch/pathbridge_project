@@ -20,6 +20,9 @@
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
 
+  <div id="authScreen" class="hidden min-h-screen bg-gradient-to-br from-indigo-50 via-white to-cyan-50 px-4 py-10"></div>
+  <div id="appShell" class="min-h-screen flex flex-col">
+
   <!-- Top Navigation Bar -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -44,7 +47,6 @@
               <option value="counselor">Teacher / Counselor</option>
               <option value="trainer">Trainer</option>
               <option value="employer">Employer</option>
-              <option value="admin">Administrator</option>
             </select>
           </div>
           <button id="openProfileBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium transition shadow-sm">
@@ -52,6 +54,7 @@
             <span class="hidden sm:inline" id="headerUserName">Aarav Sharma</span>
             <span class="sm:hidden">Profile</span>
           </button>
+          <button id="logoutBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-600 transition">Log out</button>
         </div>
       </div>
 
@@ -107,6 +110,7 @@
       <p>Pathway: Identify → Support → Learn → Skill → Connect → Employ</p>
     </div>
   </footer>
+  </div>
 
   <!-- Modal Container -->
   <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -159,14 +163,15 @@
       activeTab: "overview",
       activeRole: "student",
       userProfile: {
-        name: "Aarav Sharma",
-        email: "aarav.sharma@example.com",
+        name: "",
+        email: "",
+        loginId: "",
         roleType: "Student / Job Seeker",
-        education: "12th Grade (Completed)",
-        location: "Guntur, Andhra Pradesh",
-        careerGoal: "Junior Web Developer & IT Support",
-        skills: ["HTML & CSS", "Basic Python", "Communication", "MS Excel"],
-        interests: ["Technology", "Problem Solving", "Digital Design"]
+        education: "",
+        location: "",
+        careerGoal: "",
+        skills: [],
+        interests: []
       },
       ewsFilter: "all",
       simValues: { attendance: 64, academic: 52, financial: 4, engagement: 45 },
@@ -246,7 +251,39 @@
       charts: {}
     };
 
-    const STORAGE_KEY = "pathbridge_app_state_v1";
+    const SESSION_KEY = "pathbridge_session_v1";
+    const API_BASE = "http://localhost:5000/api";
+    let currentUser = null;
+    let authMode = "login";
+
+    function userToProfile(user) {
+      const roleNames = { student: "Student / Job Seeker", counselor: "Teacher / Counselor", trainer: "Trainer", employer: "Employer" };
+      return {
+        name: user.name || "",
+        email: user.email || "",
+        loginId: user.login_id || "",
+        roleType: roleNames[user.role] || "Student / Job Seeker",
+        education: user.education || "",
+        location: user.location || "",
+        careerGoal: user.careerGoal || "",
+        skills: Array.isArray(user.skills) ? user.skills : [],
+        interests: Array.isArray(user.interests) ? user.interests : []
+      };
+    }
+
+    async function apiRequest(path, options = {}) {
+      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+      if (currentUser?.token) headers.Authorization = `Bearer ${currentUser.token}`;
+      const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+      return result;
+    }
+
+    function accountStorageKey() {
+      return currentUser ? `pathbridge_app_state_v1_user_${currentUser.id}` : null;
+    }
+
     const PERSIST_KEYS = [
       "activeTab", "activeRole", "userProfile", "studentsAtRisk",
       "scholarships", "courses", "careerAssessment", "jobs",
@@ -255,15 +292,19 @@
 
     function saveState() {
       try {
+        const key = accountStorageKey();
+        if (!key) return;
         const snapshot = {};
         PERSIST_KEYS.forEach(k => { snapshot[k] = state[k]; });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        localStorage.setItem(key, JSON.stringify(snapshot));
       } catch (e) { /* ignore storage errors in restricted environments */ }
     }
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const key = accountStorageKey();
+        if (!key) return;
+        const raw = localStorage.getItem(key);
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
@@ -274,9 +315,95 @@
       } catch (e) { /* ignore storage errors */ }
     }
 
+    function renderAuthScreen(message = "") {
+      const screen = document.getElementById("authScreen");
+      const isRegister = authMode === "register";
+      document.getElementById("appShell").classList.add("hidden");
+      screen.classList.remove("hidden");
+      screen.innerHTML = `
+        <div class="max-w-md mx-auto pt-6 sm:pt-12">
+          <div class="text-center mb-8">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200 mb-4"><i data-lucide="compass" class="w-7 h-7"></i></div>
+            <p class="text-sm font-bold tracking-wide text-indigo-600">PATHBRIDGE</p>
+            <h1 class="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">${isRegister ? "Create your account" : "Welcome back"}</h1>
+            <p class="mt-2 text-sm text-slate-500">${isRegister ? "Build your profile and find your next opportunity." : "Log in to continue to your personal PathBridge profile."}</p>
+          </div>
+          <form id="authForm" class="bg-white border border-slate-200 shadow-xl shadow-slate-200/60 rounded-2xl p-6 sm:p-8 space-y-4">
+            ${message ? `<div role="alert" class="rounded-xl bg-rose-50 border border-rose-100 px-3 py-2.5 text-sm text-rose-700">${escapeHtml(message)}</div>` : ""}
+            ${isRegister ? `
+              <label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Full name</span><input name="name" type="text" autocomplete="name" minlength="2" maxlength="120" required class="w-full rounded-xl border border-slate-200 px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Your name" /></label>
+              <label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Login ID</span><input name="login_id" type="text" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" required class="w-full rounded-xl border border-slate-200 px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Choose a unique ID" /><span class="mt-1 block text-xs text-slate-500">3–32 letters, numbers, dots, underscores, or hyphens.</span></label>
+              <label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Email</span><input name="email" type="email" autocomplete="email" maxlength="160" required class="w-full rounded-xl border border-slate-200 px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="you@example.com" /></label>
+              <label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Account type</span><select name="role" required class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500"><option value="student">Student / Youth</option><option value="counselor">Teacher / Counselor</option><option value="trainer">Trainer</option><option value="employer">Employer</option></select></label>
+            ` : `<label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Login ID or email</span><input name="login_id" type="text" autocomplete="username" required class="w-full rounded-xl border border-slate-200 px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Your login ID or email" /></label>`}
+            <label class="block"><span class="block text-sm font-semibold text-slate-700 mb-1.5">Password</span><input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" minlength="8" maxlength="128" required class="w-full rounded-xl border border-slate-200 px-3.5 py-3 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="At least 8 characters" /></label>
+            <button id="authSubmitBtn" type="submit" class="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-3 transition shadow-md shadow-indigo-200">${isRegister ? "Create account" : "Log in"}</button>
+            <p class="text-center text-sm text-slate-500">${isRegister ? "Already have an account?" : "New to PathBridge?"} <button type="button" id="authModeToggle" class="font-semibold text-indigo-600 hover:text-indigo-700">${isRegister ? "Log in" : "Create an account"}</button></p>
+            <p class="text-center text-xs text-slate-400">Passwords are securely hashed and are never stored in your browser.</p>
+          </form>
+        </div>`;
+      if (window.lucide) lucide.createIcons();
+      document.getElementById("authModeToggle").addEventListener("click", () => {
+        authMode = isRegister ? "login" : "register";
+        renderAuthScreen();
+      });
+      document.getElementById("authForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submit = document.getElementById("authSubmitBtn");
+        submit.disabled = true;
+        submit.textContent = isRegister ? "Creating account…" : "Logging in…";
+        const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+        try {
+          const result = await apiRequest(isRegister ? "/auth/register" : "/auth/login", {
+            method: "POST",
+            body: JSON.stringify(payload)
+          });
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ id: result.user.id, token: result.token }));
+          enterApplication(result.user, result.token);
+        } catch (error) {
+          renderAuthScreen(error.message);
+        }
+      });
+    }
+
+    function enterApplication(user, token) {
+      currentUser = { id: user.id, token };
+      loadState();
+      state.userProfile = userToProfile(user);
+      state.activeRole = user.role;
+      const roleSelect = document.getElementById("roleSelect");
+      roleSelect.value = user.role;
+      roleSelect.disabled = true;
+      document.getElementById("authScreen").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+      render();
+    }
+
+    async function startApplication() {
+      try {
+        const savedSession = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+        if (savedSession?.id && savedSession?.token) {
+          currentUser = savedSession;
+          const user = await apiRequest("/profile");
+          enterApplication(user, savedSession.token);
+          return;
+        }
+      } catch (error) {
+        localStorage.removeItem(SESSION_KEY);
+        currentUser = null;
+      }
+      renderAuthScreen();
+    }
+
     // =========================================================================
     // 2. HELPERS & UTILITIES
     // =========================================================================
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+    }
+
     function showToast(message, type = "success") {
       const box = document.getElementById("toastBox");
       const colors = type === "error"
@@ -910,55 +1037,55 @@
         <form id="profileForm" class="space-y-3 text-sm">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-            <input id="profName" type="text" value="${p.name}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <input id="profName" type="text" value="${escapeHtml(p.name)}" maxlength="120" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Login Email (Saved Across Refreshes)</label>
-            <input id="profEmail" type="email" value="${p.email || ''}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <span class="block text-xs font-semibold text-slate-700 mb-1">Login ID · Email</span>
+            <p class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-slate-600">${escapeHtml(p.loginId)} · ${escapeHtml(p.email)}</p>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Education Background</label>
-            <input id="profEdu" type="text" value="${p.education}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <input id="profEdu" type="text" value="${escapeHtml(p.education)}" maxlength="100" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Location</label>
-            <input id="profLoc" type="text" value="${p.location}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <input id="profLoc" type="text" value="${escapeHtml(p.location)}" maxlength="120" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Career Goal</label>
-            <input id="profGoal" type="text" value="${p.careerGoal}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <input id="profGoal" type="text" value="${escapeHtml(p.careerGoal)}" maxlength="160" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Skills (comma-separated)</label>
-            <input id="profSkills" type="text" value="${p.skills.join(", ")}" class="w-full rounded-xl border border-slate-200 px-3 py-2" required />
+            <input id="profSkills" type="text" value="${escapeHtml(p.skills.join(", "))}" maxlength="2000" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
           </div>
           <div class="pt-2 flex items-center justify-between gap-2">
-            <button type="button" id="resetSavedDataBtn" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">Reset Saved Data</button>
             <div class="flex gap-2">
               <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">Cancel</button>
-              <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Save &amp; Remember</button>
+              <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Save Profile</button>
             </div>
           </div>
         </form>
       `);
 
-      document.getElementById("resetSavedDataBtn")?.addEventListener("click", () => {
-        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-        closeModal();
-        location.reload();
-      });
-
-      document.getElementById("profileForm").addEventListener("submit", (e) => {
+      document.getElementById("profileForm").addEventListener("submit", async (e) => {
         e.preventDefault();
-        state.userProfile.name = document.getElementById("profName").value.trim() || "Student";
-        state.userProfile.email = document.getElementById("profEmail").value.trim();
-        state.userProfile.education = document.getElementById("profEdu").value.trim();
-        state.userProfile.location = document.getElementById("profLoc").value.trim();
-        state.userProfile.careerGoal = document.getElementById("profGoal").value.trim();
-        state.userProfile.skills = document.getElementById("profSkills").value.split(",").map(s => s.trim()).filter(Boolean);
-        closeModal();
-        showToast("Profile updated — job match scores refreshed!");
-        render();
+        const profile = {
+          name: document.getElementById("profName").value.trim(),
+          education: document.getElementById("profEdu").value.trim(),
+          location: document.getElementById("profLoc").value.trim(),
+          careerGoal: document.getElementById("profGoal").value.trim(),
+          skills: document.getElementById("profSkills").value.split(",").map(skill => skill.trim()).filter(Boolean)
+        };
+        try {
+          const result = await apiRequest("/profile", { method: "POST", body: JSON.stringify(profile) });
+          state.userProfile = userToProfile(result.profile);
+          closeModal();
+          showToast("Profile saved to your account.");
+          render();
+        } catch (error) {
+          showToast(error.message, "error");
+        }
       });
     }
 
@@ -1330,9 +1457,16 @@
       render();
     });
     document.getElementById("openProfileBtn").addEventListener("click", openProfileModal);
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      try { await apiRequest("/auth/logout", { method: "POST" }); } catch (e) { /* clear local session even if offline */ }
+      localStorage.removeItem(SESSION_KEY);
+      currentUser = null;
+      authMode = "login";
+      renderAuthScreen();
+    });
 
-    // Initial render
-    window.addEventListener("DOMContentLoaded", () => { loadState(); render(); });
+    // Validate a saved session with the API before opening the user's profile.
+    window.addEventListener("DOMContentLoaded", startApplication);
   </script>
 </body>
 </html>
